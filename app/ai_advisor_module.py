@@ -140,3 +140,116 @@ def analyze_budget_item_or_plan(
         "warnings": warnings,
         "suggestions": suggestions,
     }
+
+
+def get_suggested_questions(role: str) -> List[str]:
+    """Return realistic Vietnamese sample questions tailored to user's role."""
+    base = [
+        "Tổng dự trù, thực chi và % tiết kiệm hiện tại là bao nhiêu?",
+        "Những hạng mục nào đang có phát sinh hoặc vượt định mức?",
+        "Tháng nào trong năm có kế hoạch chi cao nhất?",
+        "Trạng thái phê duyệt hồ sơ dự trù hiện tại đang ở bước nào?",
+    ]
+    if role == "STAFF":
+        base.append("Các hạng mục thuộc nhóm nghiệp vụ của tôi gồm những gì?")
+    else:
+        base.append("So sánh tổng dự trù giữa các nhóm nghiệp vụ?")
+    return base
+
+
+def answer_user_query(question: str, plan_year: int, current_user: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Free internal AI Q&A & data extraction strictly scoped by user's RBAC permissions:
+      - STAFF: only sees items/expenses in their assigned_groups or owned by them.
+      - DEPT_HEAD / EXECUTIVE / ADMIN: sees full unit data.
+    """
+    q = (question or "").lower().strip()
+    role = current_user["role"]
+    assigned = current_user.get("assigned_groups", [])
+
+    scope_sql = ""
+    params: List[Any] = [plan_year]
+    if role == "STAFF":
+        if assigned:
+            placeholders = ",".join("?" for _ in assigned)
+            scope_sql = f" AND (bi.group_id IN ({placeholders}) OR bi.owner_id = ?)"
+            params.extend(assigned)
+            params.append(current_user["id"])
+        else:
+            scope_sql = " AND bi.owner_id = ?"
+            params.append(current_user["id"])
+
+    with get_db() as conn:
+        plan = conn.execute("SELECT * FROM BUDGET_PLANS WHERE plan_year = ?", (plan_year,)).fetchone()
+        items = conn.execute(
+            f"""
+            SELECT bi.*, bg.name AS group_name,
+                   COALESCE(SUM(er.amount), 0) AS total_actual,
+                   COALESCE(SUM(CASE WHEN er.is_variance = 1 THEN er.amount ELSE 0 END), 0) AS variance_amount
+            FROM BUDGET_ITEMS bi
+            JOIN BUSINESS_GROUPS bg ON bg.id = bi.group_id
+            LEFT JOIN EXPENSE_RECORDS er ON er.budget_item_id = bi.id
+            WHERE bi.plan_year = ? {scope_sql}
+            GROUP BY bi.id
+            ORDER BY bi.total_budget DESC
+            """,
+            params,
+        ).fetchall()
+
+    items_list = [dict(r) for r in items]
+    total_budget = sum(float(i["total_budget"] or 0) for i in items_list)
+    total_actual = sum(float(i["total_actual"] or 0) for i in items_list)
+    total_variance = sum(float(i["variance_amount"] or 0) for i in items_list)
+    balance = total_budget - total_actual
+    saving_pct = round((balance / total_budget) * 100, 2) if total_budget > 0 else 0.0
+
+    scope_label = "nhóm nghiệp vụ bạn phụ trách" if role == "STAFF" else "toàn đơn vị"
+    answer_lines: List[str] = []
+
+    if any(k in q for k in ["phê duyệt", "trạng thái", "bước nào", "duyệt"]):
+        if plan:
+            answer_lines.append(
+                f"Hồ sơ **{plan['title']}** hiện đang ở trạng thái **`{plan['status']}`** "
+                f"({'Đã khóa cứng số liệu' if plan['is_locked'] else 'Đang mở chỉnh sửa'})."
+            )
+        else:
+            answer_lines.append(f"Chưa có hồ sơ dự trù cho năm {plan_year}.")
+
+    elif any(k in q for k in ["phát sinh", "vượt", "thay đổi"]):
+        var_items = [i for i in items_list if float(i["variance_amount"] or 0) > 0 or float(i["total_actual"] or 0) > float(i["total_budget"] or 0)]
+        if var_items:
+            answer_lines.append(f"Phát hiện **{len(var_items)}** hạng mục có phát sinh/vượt dự trù ({scope_label}):")
+            for it in var_items[:5]:
+                answer_lines.append(f"- `{it['item_code']}` ({it['content']}): Dự trù {it['total_budget']:,.0f} ₫ | Thực chi {it['total_actual']:,.0f} ₫")
+        else:
+            answer_lines.append(f"Hiện chưa có hạng mục nào phát sinh hoặc vượt định mức trong phạm vi {scope_label}.")
+
+    elif any(k in q for k in ["tháng", "cao nhất", "dồn"]):
+        m_totals = {m: sum(float(i[f"m{m:02d}"] or 0) for i in items_list) for m in range(1, 13)}
+        top_m = max(m_totals, key=lambda m: m_totals[m])
+        empty_m = [f"T{m}" for m, v in m_totals.items() if v == 0]
+        answer_lines.append(f"Trong phạm vi {scope_label}, **Tháng {top_m}** có kế hoạch chi cao nhất: **{m_totals[top_m]:,.0f} ₫**.")
+        if empty_m:
+            answer_lines.append(f"Các tháng đang trống (0 ₫): {', '.join(empty_m)}.")
+
+    elif any(k in q for k in ["nhóm", "so sánh", "hạng mục"]):
+        grp_map: Dict[str, float] = {}
+        for i in items_list:
+            grp_map[i["group_name"]] = grp_map.get(i["group_name"], 0.0) + float(i["total_budget"] or 0)
+        answer_lines.append(f"Tổng hợp dự trù theo nhóm nghiệp vụ ({scope_label}, {len(items_list)} hạng mục):")
+        for gname, val in grp_map.items():
+            answer_lines.append(f"- **{gname}**: {val:,.0f} ₫")
+
+    else:
+        answer_lines.append(f"Tổng hợp số liệu năm {plan_year} ({scope_label}, {len(items_list)} hạng mục):")
+        answer_lines.append(f"- **Tổng dự trù:** {total_budget:,.0f} ₫")
+        answer_lines.append(f"- **Tổng thực chi:** {total_actual:,.0f} ₫")
+        answer_lines.append(f"- **Dư (+) / Hụt (-):** {balance:,.0f} ₫ (Tiết kiệm ước tính: {saving_pct}%)")
+        answer_lines.append(f"- **Tổng phát sinh:** {total_variance:,.0f} ₫")
+
+    return {
+        "question": question,
+        "scope": "PERSONAL_AND_ASSIGNED_GROUPS" if role == "STAFF" else "FULL_UNIT",
+        "answer": "\n".join(answer_lines),
+        "suggested_questions": get_suggested_questions(role),
+    }

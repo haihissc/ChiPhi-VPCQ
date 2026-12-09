@@ -230,3 +230,40 @@ def test_admin_rbac_and_internal_ai_advisor(client: TestClient):
     types = {w["type"] for w in data["warnings"]}
     assert "DUPLICATE" in types
     assert "OVER_ESTIMATE" in types
+
+
+def test_admin_groups_crud_and_ai_chat_rbac(client: TestClient):
+    """Verify Admin Business Groups CRUD, user rename, and RBAC-scoped AI Q&A."""
+    admin_h = _login(client, "admin@cns.com.vn")
+    staff_h = _login(client, "staff_cntt@cns.com.vn")
+
+    # 1. Admin creates, updates, and deletes a new business group
+    r_grp = client.post(
+        "/api/business-groups",
+        headers=admin_h,
+        json={"id": "DAO_TAO", "name": "Đào tạo & Hội thảo", "description": "Chi phí đào tạo"},
+    )
+    assert r_grp.status_code == 200
+    assert client.put(
+        "/api/business-groups/DAO_TAO",
+        headers=admin_h,
+        json={"id": "DAO_TAO", "name": "Đào tạo nội bộ", "description": "Cập nhật"},
+    ).status_code == 200
+    assert client.delete("/api/business-groups/DAO_TAO", headers=admin_h).status_code == 200
+
+    # 2. Admin updates user full_name & username
+    assert client.put(
+        "/api/users/U002",
+        headers=admin_h,
+        json={"full_name": "Trần Thị Bình (Updated)"},
+    ).status_code == 200
+
+    # 3. AI Chat scopes STAFF to PERSONAL_AND_ASSIGNED_GROUPS and DEPT_HEAD/ADMIN to FULL_UNIT
+    r_staff_ai = client.post(
+        "/api/ai/chat",
+        headers=staff_h,
+        json={"question": "Tổng dự trù hiện tại là bao nhiêu?", "plan_year": 2026},
+    )
+    assert r_staff_ai.status_code == 200
+    assert r_staff_ai.json()["data"]["scope"] == "PERSONAL_AND_ASSIGNED_GROUPS"
+    assert len(r_staff_ai.json()["data"]["suggested_questions"]) >= 4

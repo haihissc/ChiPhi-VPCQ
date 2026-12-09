@@ -67,6 +67,9 @@
         </div>
       </div>
       <div class="topbar-right">
+        <button id="btn-open-ai-chat" class="btn btn-tonal btn-sm" title="Hỏi đáp AI Nội bộ">
+          <span class="material-symbols-outlined">smart_toy</span> Trợ lý AI
+        </button>
         <div id="user-badge" class="user-badge"></div>
         <button id="logout-btn" class="icon-btn" title="Đăng xuất">
           <span class="material-symbols-outlined">logout</span>
@@ -351,6 +354,7 @@
             </button>
           </div>
           <div class="card table-card">
+            <h3>1. Quản lý Tài khoản, Họ tên, Email & Phân quyền</h3>
             <div class="table-scroll">
               <table class="data-table">
                 <thead>
@@ -365,6 +369,28 @@
                   </tr>
                 </thead>
                 <tbody id="admin-users-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-toolbar">
+              <h3>2. Danh mục Nhóm Chức năng / Nghiệp vụ</h3>
+              <button id="btn-add-group" class="btn btn-tonal btn-sm">
+                <span class="material-symbols-outlined">add</span> Thêm nhóm nghiệp vụ
+              </button>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã nhóm</th>
+                    <th>Tên nhóm nghiệp vụ</th>
+                    <th>Mô tả</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-groups-body"></tbody>
               </table>
             </div>
           </div>
@@ -470,6 +496,29 @@
           <button type="submit" class="btn btn-primary" id="modal-wf-submit">Xác nhận</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GLOBAL INTERNAL AI CHAT -->
+  <div id="modal-ai-chat" class="modal hidden">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>🤖 Trợ lý AI Nội bộ (Tra cứu & Trích xuất theo Phân quyền)</h3>
+        <button class="icon-btn" onclick="closeModal('modal-ai-chat')"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px;">
+          <div style="font-size:12px;color:#444746;margin-bottom:6px;">Gợi ý câu hỏi thực tế (bấm để hỏi ngay):</div>
+          <div id="ai-suggested-chips" class="demo-chips"></div>
+        </div>
+        <div id="ai-chat-history" style="max-height:260px;overflow-y:auto;background:#F6F8FC;border-radius:12px;padding:12px;margin-bottom:12px;font-size:13px;">
+          <div style="color:#444746;">Xin chào! Bạn có thể hỏi số liệu dự trù, thực chi, phát sinh, % tiết kiệm hoặc trạng thái phê duyệt trong phạm vi quyền của mình.</div>
+        </div>
+        <form id="form-ai-chat" style="display:flex;gap:8px;">
+          <input type="text" id="ai-chat-input" placeholder="Nhập câu hỏi của bạn..." required />
+          <button type="submit" class="btn btn-primary">Gửi</button>
+        </form>
+      </div>
     </div>
   </div>
 

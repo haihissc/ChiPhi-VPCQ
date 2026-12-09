@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.ai_advisor_module import analyze_budget_item_or_plan
+from app.ai_advisor_module import analyze_budget_item_or_plan, answer_user_query, get_suggested_questions
 from app.alert_module import check_and_send_due_alerts, list_alert_logs
 from app.auth import authenticate_user, get_current_user, require_roles
 from app.budget_module import (
@@ -119,11 +119,23 @@ class SubmitRequest(BaseModel):
 
 
 class UpdateUserRequest(BaseModel):
+    username: Optional[str] = None
     full_name: Optional[str] = None
     role: Optional[str] = None
     department: Optional[str] = None
     assigned_groups: Optional[List[str]] = None
     is_active: Optional[bool] = None
+
+
+class BusinessGroupRequest(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+
+
+class AIChatRequest(BaseModel):
+    question: str
+    plan_year: int = 2026
 
 
 class AIConsultRequest(BaseModel):
@@ -215,9 +227,14 @@ def api_update_user(
         row = conn.execute("SELECT * FROM USERS WHERE id = ?", (user_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy người dùng.")
+        if req.username is not None and req.username != row["username"]:
+            dup = conn.execute("SELECT id FROM USERS WHERE username = ? AND id != ?", (req.username, user_id)).fetchone()
+            if dup:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email/Username đã tồn tại.")
         conn.execute(
             """
             UPDATE USERS SET
+                username = ?,
                 full_name = ?,
                 role = ?,
                 department = ?,
@@ -226,6 +243,7 @@ def api_update_user(
             WHERE id = ?
             """,
             (
+                req.username if req.username is not None else row["username"],
                 req.full_name if req.full_name is not None else row["full_name"],
                 req.role if req.role is not None else row["role"],
                 req.department if req.department is not None else row["department"],
@@ -240,6 +258,54 @@ def api_update_user(
 @app.get("/api/business-groups")
 def api_business_groups(_user: Dict[str, Any] = Depends(get_current_user)):
     return ok(list_business_groups())
+
+
+@app.post("/api/business-groups")
+def api_create_business_group(
+    req: BusinessGroupRequest,
+    _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"])),
+):
+    gid = req.id.strip().upper()
+    with get_db() as conn:
+        if conn.execute("SELECT id FROM BUSINESS_GROUPS WHERE id = ?", (gid,)).fetchone():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Mã nhóm '{gid}' đã tồn tại.")
+        conn.execute(
+            "INSERT INTO BUSINESS_GROUPS (id, name, description) VALUES (?, ?, ?)",
+            (gid, req.name.strip(), req.description.strip()),
+        )
+    return ok({"id": gid, "name": req.name}, "Thêm nhóm nghiệp vụ thành công")
+
+
+@app.put("/api/business-groups/{group_id}")
+def api_update_business_group(
+    group_id: str,
+    req: BusinessGroupRequest,
+    _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"])),
+):
+    with get_db() as conn:
+        if not conn.execute("SELECT id FROM BUSINESS_GROUPS WHERE id = ?", (group_id,)).fetchone():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhóm nghiệp vụ.")
+        conn.execute(
+            "UPDATE BUSINESS_GROUPS SET name = ?, description = ? WHERE id = ?",
+            (req.name.strip(), req.description.strip(), group_id),
+        )
+    return ok({"id": group_id}, "Cập nhật nhóm nghiệp vụ thành công")
+
+
+@app.delete("/api/business-groups/{group_id}")
+def api_delete_business_group(
+    group_id: str,
+    _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"])),
+):
+    with get_db() as conn:
+        used = conn.execute("SELECT COUNT(*) AS cnt FROM BUDGET_ITEMS WHERE group_id = ?", (group_id,)).fetchone()["cnt"]
+        if used > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Không thể xóa nhóm '{group_id}' vì đang có {used} hạng mục sử dụng.",
+            )
+        conn.execute("DELETE FROM BUSINESS_GROUPS WHERE id = ?", (group_id,))
+    return ok({"deleted_id": group_id}, "Đã xóa nhóm nghiệp vụ")
 
 
 # --- Module 1: Budgets & Items ---
@@ -397,6 +463,16 @@ def api_dashboard(year: int = 2026, user: Dict[str, Any] = Depends(get_current_u
 @app.post("/api/ai/consult")
 def api_ai_consult(req: AIConsultRequest, _user: Dict[str, Any] = Depends(get_current_user)):
     return ok(analyze_budget_item_or_plan(**req.model_dump()), "Hoàn tất phân tích AI nội bộ")
+
+
+@app.get("/api/ai/suggestions")
+def api_ai_suggestions(user: Dict[str, Any] = Depends(get_current_user)):
+    return ok(get_suggested_questions(user["role"]))
+
+
+@app.post("/api/ai/chat")
+def api_ai_chat(req: AIChatRequest, user: Dict[str, Any] = Depends(get_current_user)):
+    return ok(answer_user_query(req.question, req.plan_year, user), "Trả lời thành công")
 
 
 # --- Serve Frontend ---

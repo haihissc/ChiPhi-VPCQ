@@ -639,9 +639,10 @@ async function loadMatrix() {
     `<tr style="background:#F6F8FC"><td colspan="3"><strong>TỔNG CỘNG THEO THÁNG</strong></td><td class="num"><strong>${fmtVND(grandTotal)}</strong></td>${footCells}</tr>`;
 }
 
-// --- View 7: Admin RBAC ---
+// --- View 7: Admin RBAC & Business Groups ---
 async function loadAdminUsers() {
   const users = await apiFetch("/api/users");
+  businessGroups = await apiFetch("/api/business-groups");
   document.getElementById("admin-users-body").innerHTML = users.map((u) => {
     const groupChecks = businessGroups.map((g) => `
       <label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-weight:400;">
@@ -651,8 +652,8 @@ async function loadAdminUsers() {
     return `
       <tr>
         <td>${u.id}</td>
-        <td>${u.username}</td>
-        <td>${u.full_name}</td>
+        <td><input type="text" id="u-email-${u.id}" value="${u.username}" style="min-width:170px;" /></td>
+        <td><input type="text" id="u-name-${u.id}" value="${u.full_name}" style="min-width:150px;" /></td>
         <td>
           <select id="u-role-${u.id}" style="width:auto;">
             <option value="STAFF" ${u.role === "STAFF" ? "selected" : ""}>STAFF</option>
@@ -667,22 +668,82 @@ async function loadAdminUsers() {
       </tr>
     `;
   }).join("");
+
+  document.getElementById("admin-groups-body").innerHTML = businessGroups.map((g) => `
+    <tr>
+      <td><strong>${g.id}</strong></td>
+      <td><input type="text" id="g-name-${g.id}" value="${g.name}" /></td>
+      <td><input type="text" id="g-desc-${g.id}" value="${g.description || ""}" /></td>
+      <td>
+        <button class="btn btn-tonal btn-sm" onclick="saveGroup('${g.id}')">Lưu</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteGroup('${g.id}')">Xóa</button>
+      </td>
+    </tr>
+  `).join("");
 }
 
 async function saveUserRole(userId) {
   try {
+    const username = document.getElementById(`u-email-${userId}`).value;
+    const full_name = document.getElementById(`u-name-${userId}`).value;
     const role = document.getElementById(`u-role-${userId}`).value;
     const is_active = document.getElementById(`u-active-${userId}`).checked;
     const assigned_groups = Array.from(document.querySelectorAll(`.u-grp-${userId}:checked`)).map((cb) => cb.value);
     await apiFetch(`/api/users/${userId}`, {
       method: "PUT",
-      body: JSON.stringify({ role, assigned_groups, is_active }),
+      body: JSON.stringify({ username, full_name, role, assigned_groups, is_active }),
     });
-    showToast("Đã cập nhật phân quyền người dùng!");
+    showToast("Đã cập nhật thông tin & phân quyền người dùng!");
   } catch (err) {
     showToast(err.message, true);
   }
 }
+
+async function saveGroup(groupId) {
+  try {
+    await apiFetch(`/api/business-groups/${groupId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        id: groupId,
+        name: document.getElementById(`g-name-${groupId}`).value,
+        description: document.getElementById(`g-desc-${groupId}`).value,
+      }),
+    });
+    showToast("Đã cập nhật nhóm nghiệp vụ!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function deleteGroup(groupId) {
+  if (!confirm(`Xác nhận xóa nhóm '${groupId}'?`)) return;
+  try {
+    await apiFetch(`/api/business-groups/${groupId}`, { method: "DELETE" });
+    showToast("Đã xóa nhóm nghiệp vụ!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+document.getElementById("btn-add-group").addEventListener("click", async () => {
+  const id = prompt("Nhập mã nhóm nghiệp vụ (VD: DAO_TAO):");
+  if (!id) return;
+  const name = prompt("Nhập tên nhóm nghiệp vụ:");
+  if (!name) return;
+  const description = prompt("Nhập mô tả (tùy chọn):", "") || "";
+  try {
+    await apiFetch("/api/business-groups", {
+      method: "POST",
+      body: JSON.stringify({ id, name, description }),
+    });
+    showToast("Đã thêm nhóm nghiệp vụ mới!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
 
 document.getElementById("btn-open-new-user").addEventListener("click", async () => {
   const username = prompt("Nhập email/username người dùng mới:");
@@ -750,3 +811,42 @@ async function consultItemWithAI() {
     showToast(err.message, true);
   }
 }
+
+
+// --- Global Internal AI Chat (RBAC-Scoped) ---
+document.getElementById("btn-open-ai-chat").addEventListener("click", async () => {
+  try {
+    const suggestions = await apiFetch("/api/ai/suggestions");
+    document.getElementById("ai-suggested-chips").innerHTML = suggestions
+      .map((s) => `<button type="button" class="chip" onclick="askAIQuestion('${s.replace(/'/g, "\\'")}')">${s}</button>`)
+      .join("");
+    document.getElementById("modal-ai-chat").classList.remove("hidden");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+function askAIQuestion(q) {
+  document.getElementById("ai-chat-input").value = q;
+  document.getElementById("form-ai-chat").dispatchEvent(new Event("submit"));
+}
+
+document.getElementById("form-ai-chat").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("ai-chat-input");
+  const question = input.value.trim();
+  if (!question) return;
+  const history = document.getElementById("ai-chat-history");
+  history.innerHTML += `<div style="margin-top:8px;"><strong>Bạn:</strong> ${question}</div>`;
+  input.value = "";
+  try {
+    const res = await apiFetch("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify({ question, plan_year: currentYear }),
+    });
+    history.innerHTML += `<div style="margin-top:6px;padding:8px;background:#fff;border-radius:8px;white-space:pre-line;"><strong>🤖 AI Nội bộ:</strong>\n${res.answer}</div>`;
+    history.scrollTop = history.scrollHeight;
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});

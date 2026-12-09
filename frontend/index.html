@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CNS - Quản lý Dự trù & Chi phí Phòng/Ban</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- LOGIN OVERLAY -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="material-symbols-outlined brand-icon">account_balance</span>
+        <div>
+          <h1>CNS Budget & Expense</h1>
+          <p>Hệ thống Quản lý Dự trù & Chi phí - Tổng Công ty CNS</p>
+        </div>
+      </div>
+      <form id="login-form">
+        <label>Tên đăng nhập / Email công vụ</label>
+        <input type="text" id="login-username" value="staff_cntt@cns.com.vn" required />
+        <label>Mật khẩu</label>
+        <input type="password" id="login-password" value="123456" required />
+        <button type="submit" class="btn btn-primary btn-full">Đăng nhập</button>
+        <p id="login-error" class="error-text hidden"></p>
+      </form>
+      <div class="demo-accounts">
+        <div class="demo-title">Đăng nhập nhanh theo vai trò (Mật khẩu: <code>123456</code>):</div>
+        <div class="demo-chips">
+          <button type="button" class="chip" onclick="quickLogin('staff_cntt@cns.com.vn')">NV CNTT & Thuê DV</button>
+          <button type="button" class="chip" onclick="quickLogin('staff_vpp@cns.com.vn')">NV VPP & Sửa chữa</button>
+          <button type="button" class="chip" onclick="quickLogin('dept_head@cns.com.vn')">Trưởng Phòng/Ban</button>
+          <button type="button" class="chip" onclick="quickLogin('exec@cns.com.vn')">Lãnh đạo TCT</button>
+          <button type="button" class="chip" onclick="quickLogin('admin@cns.com.vn')">Admin</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="toggle-sidebar-btn" class="icon-btn" title="Thu gọn / Mở rộng menu">
+          <span class="material-symbols-outlined">menu</span>
+        </button>
+        <div class="logo-wrap">
+          <span class="material-symbols-outlined logo-mark">account_balance_wallet</span>
+          <span class="logo-text">CNS Chi phí VPCQ</span>
+        </div>
+      </div>
+      <div class="topbar-center">
+        <div class="year-selector">
+          <span class="material-symbols-outlined">calendar_month</span>
+          <label for="global-year">Năm kế hoạch:</label>
+          <select id="global-year">
+            <option value="2026" selected>2026</option>
+            <option value="2027">2027</option>
+          </select>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div id="user-badge" class="user-badge"></div>
+        <button id="logout-btn" class="icon-btn" title="Đăng xuất">
+          <span class="material-symbols-outlined">logout</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace-body">
+      <!-- COLLAPSIBLE LEFT SIDEBAR -->
+      <aside id="sidebar" class="sidebar">
+        <button id="fab-action-btn" class="fab-compose" title="Tạo mới">
+          <span class="material-symbols-outlined">edit</span>
+          <span class="fab-label">Tạo mới</span>
+        </button>
+
+        <nav class="nav-menu">
+          <button class="nav-item active" data-view="dashboard">
+            <span class="material-symbols-outlined">dashboard</span>
+            <span class="nav-label">Dashboard Tổng quan</span>
+          </button>
+          <button class="nav-item" data-view="budget">
+            <span class="material-symbols-outlined">request_quote</span>
+            <span class="nav-label">Dự trù Chi phí Năm</span>
+          </button>
+          <button class="nav-item" data-view="expenses">
+            <span class="material-symbols-outlined">shopping_cart_checkout</span>
+            <span class="nav-label">Thực hiện Mua sắm</span>
+          </button>
+          <button class="nav-item" data-view="reconciliation">
+            <span class="material-symbols-outlined">fact_check</span>
+            <span class="nav-label">Đối soát & Tiết kiệm</span>
+          </button>
+          <button class="nav-item" data-view="forecast">
+            <span class="material-symbols-outlined">trending_up</span>
+            <span class="nav-label">Dự báo Năm sau</span>
+          </button>
+        </nav>
+      </aside>
+
+      <!-- MAIN CONTENT SURFACE -->
+      <main class="main-content">
+        <div id="toast" class="toast hidden"></div>
+
+        <!-- VIEW 1: DASHBOARD -->
+        <section id="view-dashboard" class="view-section">
+          <div class="section-header">
+            <h2>Dashboard Điều hành Chi phí</h2>
+            <span id="dashboard-scope-badge" class="badge badge-info"></span>
+          </div>
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="charts-grid">
+            <div class="card">
+              <h3>Kế hoạch vs Thực chi theo 12 Tháng</h3>
+              <div class="chart-box"><canvas id="monthly-chart"></canvas></div>
+            </div>
+            <div class="card">
+              <h3>Tỷ trọng theo Nhóm nghiệp vụ</h3>
+              <div class="chart-box"><canvas id="group-chart"></canvas></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Tiến độ giải ngân từng Hạng mục</h3>
+            <div id="progress-list" class="progress-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: BUDGET PLAN & 3-TIER APPROVAL -->
+        <section id="view-budget" class="view-section hidden">
+          <div class="section-header">
+            <div>
+              <h2 id="budget-plan-title">Dự trù Chi phí Năm</h2>
+              <p id="budget-lock-banner" class="lock-banner hidden">
+                <span class="material-symbols-outlined">lock</span>
+                Hồ sơ đã BAN HÀNH CHÍNH THỨC (PUBLISHED) — Toàn bộ số liệu đã khóa cứng (Read-only).
+              </p>
+            </div>
+            <div id="workflow-actions" class="action-row"></div>
+          </div>
+
+          <!-- 3-Tier Approval Stepper -->
+          <div class="card stepper-card">
+            <div class="stepper" id="approval-stepper"></div>
+          </div>
+
+          <!-- High-Density Budget Table -->
+          <div class="card table-card">
+            <div class="table-toolbar">
+              <h3>Bảng chi tiết Hạng mục Dự trù (Đơn vị: VNĐ)</h3>
+              <button id="btn-add-item" class="btn btn-primary btn-sm">
+                <span class="material-symbols-outlined">add</span> Thêm hạng mục
+              </button>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã HM</th>
+                    <th>Nhóm NV</th>
+                    <th>Nội dung mua sắm</th>
+                    <th>Loại hình</th>
+                    <th class="num">Năm trước</th>
+                    <th class="num">Ước năm nay</th>
+                    <th class="num">Tổng dự trù</th>
+                    <th class="num">T1..T3</th>
+                    <th class="num">T4..T6</th>
+                    <th class="num">T7..T9</th>
+                    <th class="num">T10..T12</th>
+                    <th>Phụ trách</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="budget-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- PDF Attachments & Approval Logs -->
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="table-toolbar">
+                <h3>Văn bản PDF Đã ký duyệt (Ban hành)</h3>
+                <label id="pdf-upload-label" class="btn btn-tonal btn-sm hidden">
+                  <span class="material-symbols-outlined">upload_file</span> Đính kèm PDF
+                  <input type="file" id="pdf-upload-input" accept=".pdf" hidden />
+                </label>
+              </div>
+              <ul id="attachments-list" class="simple-list"></ul>
+            </div>
+            <div class="card">
+              <h3>Nhật ký Phê duyệt (APPROVAL_LOGS)</h3>
+              <ul id="approval-logs-list" class="simple-list"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: EXPENSE EXECUTION -->
+        <section id="view-expenses" class="view-section hidden">
+          <div class="section-header">
+            <h2>Quản lý Thực hiện Mua sắm (Định kỳ & Đột xuất)</h2>
+            <button id="btn-add-expense" class="btn btn-primary">
+              <span class="material-symbols-outlined">add_shopping_cart</span> Ghi nhận chi phí thực tế
+            </button>
+          </div>
+          <div class="card table-card">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ngày chi</th>
+                    <th>Mã HM</th>
+                    <th>Nhóm NV</th>
+                    <th>Nội dung mua sắm thực tế</th>
+                    <th>Loại</th>
+                    <th class="num">Số tiền (VNĐ)</th>
+                    <th>Phát sinh / Thay đổi</th>
+                    <th>Người tạo</th>
+                  </tr>
+                </thead>
+                <tbody id="expense-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: RECONCILIATION, SAVINGS & EMAIL ALERTS -->
+        <section id="view-reconciliation" class="view-section hidden">
+          <div class="section-header">
+            <h2>Đối soát Dự trù, % Tiết kiệm & Cảnh báo Email</h2>
+            <button id="btn-trigger-alerts" class="btn btn-tonal">
+              <span class="material-symbols-outlined">mark_email_read</span> Quét & Gửi Email nhắc hạn
+            </button>
+          </div>
+          <div class="card table-card">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã HM</th>
+                    <th>Nội dung</th>
+                    <th class="num">Dự trù ban hành</th>
+                    <th class="num">Thực chi</th>
+                    <th class="num">Dư (+) / Hụt (-)</th>
+                    <th class="num">Phát sinh</th>
+                    <th class="num">Tiền tiết kiệm</th>
+                    <th class="num">% Tiết kiệm</th>
+                    <th>Trạng thái</th>
+                    <th>Hành động</th>
+                  </tr>
+                </thead>
+                <tbody id="reconciliation-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Nhật ký Cảnh báo Email Tự động</h3>
+            <ul id="alerts-log-list" class="simple-list"></ul>
+          </div>
+        </section>
+
+        <!-- VIEW 5: NEXT-YEAR FORECAST -->
+        <section id="view-forecast" class="view-section hidden">
+          <div class="section-header">
+            <h2>Dự báo & Chuyển tiếp Dự trù Năm Kế tiếp</h2>
+            <button id="btn-apply-forecast" class="btn btn-primary">
+              <span class="material-symbols-outlined">forward</span> Chuyển tiếp sang Dự thảo Năm sau
+            </button>
+          </div>
+          <div class="card table-card">
+            <p class="helper-text">Hệ thống tự động lọc các dịch vụ <strong>Thường xuyên / Gia hạn</strong> và các hạng mục <strong>Chưa sử dụng hoặc Chưa hoàn thành</strong>.</p>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" id="forecast-select-all" checked /></th>
+                    <th>Mã HM</th>
+                    <th>Nhóm NV</th>
+                    <th>Nội dung</th>
+                    <th>Loại hình</th>
+                    <th class="num">Dự trù hiện tại</th>
+                    <th class="num">Thực chi</th>
+                    <th>Lý do đề xuất chuyển tiếp</th>
+                  </tr>
+                </thead>
+                <tbody id="forecast-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD/EDIT BUDGET ITEM -->
+  <div id="modal-item" class="modal hidden">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-item-title">Thêm Hạng mục Dự trù</h3>
+        <button class="icon-btn" onclick="closeModal('modal-item')"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="form-item" class="modal-body">
+        <input type="hidden" id="item-edit-id" />
+        <div class="form-grid-2">
+          <div><label>Mã hạng mục *</label><input type="text" id="item-code" required placeholder="VD: HM-2026-005" /></div>
+          <div><label>Nhóm nghiệp vụ *</label><select id="item-group" required></select></div>
+          <div class="span-2"><label>Nội dung mua sắm *</label><input type="text" id="item-content" required /></div>
+          <div>
+            <label>Loại hình *</label>
+            <select id="item-type">
+              <option value="RECURRING">Thường xuyên / Gia hạn dịch vụ</option>
+              <option value="NEW">Mua sắm mới</option>
+            </select>
+          </div>
+          <div><label>Người phụ trách</label><select id="item-owner"></select></div>
+          <div><label>Chi phí năm trước (VNĐ)</label><input type="number" id="item-prev-cost" value="0" min="0" /></div>
+          <div><label>Ước chi phí năm nay (VNĐ)</label><input type="number" id="item-est-cost" value="0" min="0" /></div>
+        </div>
+        <label class="mt-12">Phân bổ chi tiết 12 Tháng (VNĐ) — Tổng: <strong id="item-total-preview">0</strong> VNĐ</label>
+        <div class="months-grid" id="months-inputs"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-text" onclick="closeModal('modal-item')">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu hạng mục</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE EXPENSE -->
+  <div id="modal-expense" class="modal hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Ghi nhận Chi phí Mua sắm Thực tế</h3>
+        <button class="icon-btn" onclick="closeModal('modal-expense')"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="form-expense" class="modal-body">
+        <label>Hạng mục dự trù (Bản PUBLISHED) *</label>
+        <select id="exp-item-id" required></select>
+        <div class="form-grid-2">
+          <div>
+            <label>Loại mua sắm</label>
+            <select id="exp-type">
+              <option value="PERIODIC">Định kỳ</option>
+              <option value="ADHOC">Đột xuất</option>
+            </select>
+          </div>
+          <div><label>Ngày thực hiện *</label><input type="date" id="exp-date" required /></div>
+        </div>
+        <label>Nội dung đợt mua sắm *</label>
+        <input type="text" id="exp-title" required />
+        <div class="form-grid-2">
+          <div><label>Số tiền thực chi (VNĐ) *</label><input type="number" id="exp-amount" required min="0" /></div>
+          <div><label>Hạn thanh toán (nếu có)</label><input type="date" id="exp-due-date" /></div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="exp-is-variance" />
+          <span>Phát sinh / Thay đổi (ngoài dự trù hoặc vượt định mức)</span>
+        </label>
+        <div id="variance-reason-wrap" class="hidden">
+          <label>Lý do giải trình (Bắt buộc) *</label>
+          <textarea id="exp-variance-reason" rows="3" placeholder="Giải trình nguyên nhân phát sinh / vượt định mức..."></textarea>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="exp-mark-completed" />
+          <span>Đánh dấu hạng mục đã hoàn thành mua sắm</span>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-text" onclick="closeModal('modal-expense')">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu phiếu chi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: WORKFLOW COMMENT / REJECT -->
+  <div id="modal-workflow" class="modal hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-wf-title">Xác nhận phê duyệt</h3>
+        <button class="icon-btn" onclick="closeModal('modal-workflow')"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="form-workflow" class="modal-body">
+        <label id="modal-wf-label">Ghi chú / Lý do</label>
+        <textarea id="wf-comment" rows="3" placeholder="Nhập ghi chú hoặc lý do trả lại..."></textarea>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-text" onclick="closeModal('modal-workflow')">Hủy</button>
+          <button type="submit" class="btn btn-primary" id="modal-wf-submit">Xác nhận</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

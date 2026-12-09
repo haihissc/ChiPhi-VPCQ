@@ -26,23 +26,47 @@ body {
 
 .hidden { display: none !important; }
 
-/* Login Screen */
+/* Login Screen (Split-screen Enterprise UX) */
 .login-screen {
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-surface);
+  background: linear-gradient(135deg, #F6F8FC 0%, #E8F0FE 100%);
   padding: 20px;
+}
+.login-split {
+  display: grid;
+  grid-template-columns: 440px 440px;
+  background: var(--bg-card);
+  border-radius: 28px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 40px rgba(11, 87, 208, 0.08);
+  max-width: 900px;
+  width: 100%;
 }
 .login-card {
   width: 100%;
-  max-width: 440px;
   background: var(--bg-card);
-  border-radius: 24px;
   padding: 32px;
-  border: 1px solid var(--border);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+}
+.login-illustration {
+  background: linear-gradient(160deg, #0B57D0 0%, #0842A0 100%);
+  color: #fff;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.login-illustration h2 { margin: 18px 0 6px; font-size: 20px; }
+.login-illustration p { margin: 0; font-size: 12px; opacity: 0.9; }
+.hero-svg { width: 100%; max-width: 340px; filter: drop-shadow(0 8px 20px rgba(0,0,0,0.18)); }
+@media (max-width: 860px) {
+  .login-split { grid-template-columns: 1fr; max-width: 440px; }
+  .login-illustration { display: none; }
 }
 .login-brand { display: flex; gap: 14px; align-items: center; margin-bottom: 24px; }
 .brand-icon { font-size: 40px; color: var(--primary); }

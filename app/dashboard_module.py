@@ -73,9 +73,17 @@ def get_dashboard_summary(year: int, current_user: Dict[str, Any]) -> Dict[str, 
                 "group_name": it["group_name"],
                 "planned": 0.0,
                 "actual": 0.0,
+                "variance": 0.0,
+                "completed_planned": 0.0,
+                "completed_actual": 0.0,
             }
         group_map[gid]["planned"] += it["total_budget"]
         group_map[gid]["actual"] += it["total_actual"]
+        group_map[gid]["variance"] += it["variance_amount"]
+        # Only count savings when item is COMPLETED and has actual expense recorded
+        if it["completion_status"] == "COMPLETED" and it["total_actual"] > 0:
+            group_map[gid]["completed_planned"] += it["total_budget"]
+            group_map[gid]["completed_actual"] += it["total_actual"]
 
         pct = round((it["total_actual"] / it["total_budget"]) * 100, 1) if it["total_budget"] > 0 else 0.0
         items_progress.append(
@@ -86,15 +94,17 @@ def get_dashboard_summary(year: int, current_user: Dict[str, Any]) -> Dict[str, 
                 "group_name": it["group_name"],
                 "total_budget": it["total_budget"],
                 "total_actual": it["total_actual"],
+                "variance_amount": it["variance_amount"],
                 "progress_percent": pct,
                 "completion_status": it["completion_status"],
             }
         )
 
     for g in group_map.values():
+        # Saving % is only calculated when there are completed items with actual expenses
         g["saving_percent"] = (
-            round(((g["planned"] - g["actual"]) / g["planned"]) * 100, 2)
-            if g["planned"] > 0
+            round(((g["completed_planned"] - g["completed_actual"]) / g["completed_planned"]) * 100, 2)
+            if g["completed_planned"] > 0 and g["completed_actual"] > 0
             else 0.0
         )
 

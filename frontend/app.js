@@ -184,7 +184,11 @@ async function loadDashboard() {
 
   document.getElementById("progress-list").innerHTML = data.items_progress.map((it) => `
     <div class="progress-row">
-      <div><strong>${it.item_code}</strong> - ${it.content}</div>
+      <div>
+        <strong>${it.item_code}</strong> - ${it.content}
+        ${it.variance_amount > 0 ? `<span class="badge badge-warning">Phát sinh: ${fmtVND(it.variance_amount)} ₫</span>` : ""}
+        <span class="badge ${it.completion_status === 'COMPLETED' ? 'badge-success' : 'badge-info'}">${it.completion_status}</span>
+      </div>
       <div class="progress-track"><div class="progress-fill" style="width:${Math.min(it.progress_percent, 100)}%"></div></div>
       <div style="text-align:right">${it.progress_percent}% (${fmtVND(it.total_actual)} / ${fmtVND(it.total_budget)})</div>
     </div>
@@ -639,29 +643,29 @@ async function loadMatrix() {
     `<tr style="background:#F6F8FC"><td colspan="3"><strong>TỔNG CỘNG THEO THÁNG</strong></td><td class="num"><strong>${fmtVND(grandTotal)}</strong></td>${footCells}</tr>`;
 }
 
-// --- View 7: Admin RBAC & Business Groups ---
+// --- View 7: Admin RBAC, Business Groups & Roles ---
 async function loadAdminUsers() {
-  const users = await apiFetch("/api/users");
-  businessGroups = await apiFetch("/api/business-groups");
+  const [users, groups, roles] = await Promise.all([
+    apiFetch("/api/users"),
+    apiFetch("/api/business-groups"),
+    apiFetch("/api/roles"),
+  ]);
+  businessGroups = groups;
+
   document.getElementById("admin-users-body").innerHTML = users.map((u) => {
     const groupChecks = businessGroups.map((g) => `
       <label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-weight:400;">
         <input type="checkbox" class="u-grp-${u.id}" value="${g.id}" ${u.assigned_groups.includes(g.id) ? "checked" : ""} style="width:auto;" /> ${g.id}
       </label>
     `).join("");
+    const roleOptions = roles.map((r) => `<option value="${r.id}" ${u.role === r.id ? "selected" : ""}>${r.id}</option>`).join("");
     return `
       <tr>
         <td>${u.id}</td>
-        <td><input type="text" id="u-email-${u.id}" value="${u.username}" style="min-width:170px;" /></td>
-        <td><input type="text" id="u-name-${u.id}" value="${u.full_name}" style="min-width:150px;" /></td>
-        <td>
-          <select id="u-role-${u.id}" style="width:auto;">
-            <option value="STAFF" ${u.role === "STAFF" ? "selected" : ""}>STAFF</option>
-            <option value="DEPT_HEAD" ${u.role === "DEPT_HEAD" ? "selected" : ""}>DEPT_HEAD</option>
-            <option value="EXECUTIVE" ${u.role === "EXECUTIVE" ? "selected" : ""}>EXECUTIVE</option>
-            <option value="ADMIN" ${u.role === "ADMIN" ? "selected" : ""}>ADMIN</option>
-          </select>
-        </td>
+        <td><input type="text" id="u-email-${u.id}" value="${u.username}" style="min-width:160px;" /></td>
+        <td><input type="text" id="u-name-${u.id}" value="${u.full_name}" style="min-width:140px;" /></td>
+        <td><input type="password" id="u-pass-${u.id}" placeholder="Để trống nếu giữ nguyên" style="min-width:130px;" /></td>
+        <td><select id="u-role-${u.id}" style="width:auto;">${roleOptions}</select></td>
         <td>${groupChecks}</td>
         <td><input type="checkbox" id="u-active-${u.id}" ${u.is_active ? "checked" : ""} style="width:auto;" /> Hoạt động</td>
         <td><button class="btn btn-tonal btn-sm" onclick="saveUserRole('${u.id}')">Lưu</button></td>
@@ -680,24 +684,86 @@ async function loadAdminUsers() {
       </td>
     </tr>
   `).join("");
+
+  document.getElementById("admin-roles-body").innerHTML = roles.map((r) => `
+    <tr>
+      <td><strong>${r.id}</strong></td>
+      <td><input type="text" id="r-name-${r.id}" value="${r.name}" /></td>
+      <td><input type="text" id="r-desc-${r.id}" value="${r.description || ""}" /></td>
+      <td>
+        <button class="btn btn-tonal btn-sm" onclick="saveRole('${r.id}')">Lưu</button>
+        ${r.is_system ? `<span class="badge badge-info">Hệ thống</span>` : `<button class="btn btn-danger btn-sm" onclick="deleteRole('${r.id}')">Xóa</button>`}
+      </td>
+    </tr>
+  `).join("");
 }
 
 async function saveUserRole(userId) {
   try {
     const username = document.getElementById(`u-email-${userId}`).value;
     const full_name = document.getElementById(`u-name-${userId}`).value;
+    const password = document.getElementById(`u-pass-${userId}`).value;
     const role = document.getElementById(`u-role-${userId}`).value;
     const is_active = document.getElementById(`u-active-${userId}`).checked;
     const assigned_groups = Array.from(document.querySelectorAll(`.u-grp-${userId}:checked`)).map((cb) => cb.value);
+    const payload = { username, full_name, role, assigned_groups, is_active };
+    if (password.trim()) payload.password = password.trim();
     await apiFetch(`/api/users/${userId}`, {
       method: "PUT",
-      body: JSON.stringify({ username, full_name, role, assigned_groups, is_active }),
+      body: JSON.stringify(payload),
     });
-    showToast("Đã cập nhật thông tin & phân quyền người dùng!");
+    document.getElementById(`u-pass-${userId}`).value = "";
+    showToast("Đã cập nhật thông tin, mật khẩu & phân quyền!");
   } catch (err) {
     showToast(err.message, true);
   }
 }
+
+async function saveRole(roleId) {
+  try {
+    await apiFetch(`/api/roles/${roleId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        id: roleId,
+        name: document.getElementById(`r-name-${roleId}`).value,
+        description: document.getElementById(`r-desc-${roleId}`).value,
+      }),
+    });
+    showToast("Đã cập nhật vai trò!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function deleteRole(roleId) {
+  if (!confirm(`Xác nhận xóa vai trò '${roleId}'?`)) return;
+  try {
+    await apiFetch(`/api/roles/${roleId}`, { method: "DELETE" });
+    showToast("Đã xóa vai trò!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+document.getElementById("btn-add-role").addEventListener("click", async () => {
+  const id = prompt("Nhập mã vai trò mới (VD: ACCOUNTANT):");
+  if (!id) return;
+  const name = prompt("Nhập tên vai trò:");
+  if (!name) return;
+  const description = prompt("Nhập mô tả quyền hạn:", "") || "";
+  try {
+    await apiFetch("/api/roles", {
+      method: "POST",
+      body: JSON.stringify({ id, name, description }),
+    });
+    showToast("Đã thêm vai trò mới!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
 
 async function saveGroup(groupId) {
   try {

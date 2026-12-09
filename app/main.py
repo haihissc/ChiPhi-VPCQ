@@ -120,11 +120,18 @@ class SubmitRequest(BaseModel):
 
 class UpdateUserRequest(BaseModel):
     username: Optional[str] = None
+    password: Optional[str] = None
     full_name: Optional[str] = None
     role: Optional[str] = None
     department: Optional[str] = None
     assigned_groups: Optional[List[str]] = None
     is_active: Optional[bool] = None
+
+
+class RoleRequest(BaseModel):
+    id: str
+    name: str
+    description: str = ""
 
 
 class BusinessGroupRequest(BaseModel):
@@ -252,7 +259,53 @@ def api_update_user(
                 user_id,
             ),
         )
+        if req.password and req.password.strip():
+            conn.execute(
+                "UPDATE USERS SET password_hash = ? WHERE id = ?",
+                (hash_password(req.password.strip()), user_id),
+            )
     return ok({"id": user_id}, "Cập nhật phân quyền người dùng thành công")
+
+
+@app.get("/api/roles")
+def api_list_roles(_user: Dict[str, Any] = Depends(get_current_user)):
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM ROLES ORDER BY id ASC").fetchall()
+    return ok([dict(r) for r in rows])
+
+
+@app.post("/api/roles")
+def api_create_role(req: RoleRequest, _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"]))):
+    rid = req.id.strip().upper()
+    with get_db() as conn:
+        if conn.execute("SELECT id FROM ROLES WHERE id = ?", (rid,)).fetchone():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Vai trò '{rid}' đã tồn tại.")
+        conn.execute("INSERT INTO ROLES (id, name, description, is_system) VALUES (?, ?, ?, 0)", (rid, req.name.strip(), req.description.strip()))
+    return ok({"id": rid}, "Thêm vai trò thành công")
+
+
+@app.put("/api/roles/{role_id}")
+def api_update_role(role_id: str, req: RoleRequest, _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"]))):
+    with get_db() as conn:
+        if not conn.execute("SELECT id FROM ROLES WHERE id = ?", (role_id,)).fetchone():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy vai trò.")
+        conn.execute("UPDATE ROLES SET name = ?, description = ? WHERE id = ?", (req.name.strip(), req.description.strip(), role_id))
+    return ok({"id": role_id}, "Cập nhật vai trò thành công")
+
+
+@app.delete("/api/roles/{role_id}")
+def api_delete_role(role_id: str, _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"]))):
+    with get_db() as conn:
+        role = conn.execute("SELECT * FROM ROLES WHERE id = ?", (role_id,)).fetchone()
+        if not role:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy vai trò.")
+        if role["is_system"] == 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Không thể xóa vai trò hệ thống mặc định.")
+        used = conn.execute("SELECT COUNT(*) AS cnt FROM USERS WHERE role = ?", (role_id,)).fetchone()["cnt"]
+        if used > 0:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Đang có {used} người dùng thuộc vai trò này.")
+        conn.execute("DELETE FROM ROLES WHERE id = ?", (role_id,))
+    return ok({"deleted_id": role_id}, "Đã xóa vai trò")
 
 
 @app.get("/api/business-groups")

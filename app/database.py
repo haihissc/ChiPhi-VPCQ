@@ -50,12 +50,19 @@ def get_db() -> Iterator[sqlite3.Connection]:
 
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS ROLES (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    is_system INTEGER DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS USERS (
     id TEXT PRIMARY KEY,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     full_name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('STAFF', 'DEPT_HEAD', 'EXECUTIVE', 'ADMIN')),
+    role TEXT NOT NULL,
     department TEXT NOT NULL,
     assigned_groups TEXT DEFAULT '[]',
     is_active INTEGER DEFAULT 1,
@@ -159,11 +166,27 @@ CREATE TABLE IF NOT EXISTS EMAIL_ALERTS_LOG (
 
 
 def init_db(seed: bool = True) -> None:
-    """Create tables and optionally seed initial CNS demo data."""
+    """Create tables and seed initial CNS demo data only once (when USERS is empty)."""
     with get_db() as conn:
         conn.executescript(SCHEMA_SQL)
         if not seed:
             return
+
+        # Seed only on a fresh database so user/admin edits persist across restarts
+        existing_users = conn.execute("SELECT COUNT(*) AS cnt FROM USERS").fetchone()["cnt"]
+        if existing_users > 0:
+            return
+
+        roles = [
+            ("STAFF", "Nhân viên mua sắm", "Lập dự trù & ghi nhận mua sắm theo nhóm nghiệp vụ được giao", 1),
+            ("DEPT_HEAD", "Trưởng Phòng/Ban", "Kiểm tra, duyệt cấp Phòng/Ban và theo dõi toàn đơn vị", 1),
+            ("EXECUTIVE", "Lãnh đạo Tổng Công ty", "Duyệt ban hành chính thức (PUBLISHED) và khóa số liệu", 1),
+            ("ADMIN", "Quản trị hệ thống", "Quản lý tài khoản, vai trò, nhóm nghiệp vụ", 1),
+        ]
+        conn.executemany(
+            "INSERT OR IGNORE INTO ROLES (id, name, description, is_system) VALUES (?, ?, ?, ?)",
+            roles,
+        )
 
         groups = [
             ("CNTT", "Công nghệ thông tin", "Phần mềm, bản quyền, thiết bị CNTT"),

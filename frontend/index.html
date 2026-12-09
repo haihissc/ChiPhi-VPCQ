@@ -12,33 +12,53 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- LOGIN OVERLAY -->
+  <!-- LOGIN OVERLAY (SPLIT-SCREEN ENTERPRISE UX) -->
   <div id="login-screen" class="login-screen">
-    <div class="login-card">
-      <div class="login-brand">
-        <span class="material-symbols-outlined brand-icon">account_balance</span>
-        <div>
-          <h1>CNS Budget & Expense</h1>
-          <p>Hệ thống Quản lý Dự trù & Chi phí - Tổng Công ty CNS</p>
+    <div class="login-split">
+      <div class="login-card">
+        <div class="login-brand">
+          <span class="material-symbols-outlined brand-icon">account_balance</span>
+          <div>
+            <h1>CNS Budget & Expense</h1>
+            <p>Hệ thống Quản lý Dự trù & Chi phí - Tổng Công ty CNS</p>
+          </div>
+        </div>
+        <form id="login-form">
+          <label>Tên đăng nhập / Email công vụ</label>
+          <input type="text" id="login-username" value="staff_cntt@cns.com.vn" required />
+          <label>Mật khẩu</label>
+          <input type="password" id="login-password" value="123456" required />
+          <button type="submit" class="btn btn-primary btn-full">Đăng nhập</button>
+          <p id="login-error" class="error-text hidden"></p>
+        </form>
+        <div class="demo-accounts">
+          <div class="demo-title">Đăng nhập nhanh theo vai trò (Mật khẩu: <code>123456</code>):</div>
+          <div class="demo-chips">
+            <button type="button" class="chip" onclick="quickLogin('staff_cntt@cns.com.vn')">NV CNTT & Thuê DV</button>
+            <button type="button" class="chip" onclick="quickLogin('staff_vpp@cns.com.vn')">NV VPP & Sửa chữa</button>
+            <button type="button" class="chip" onclick="quickLogin('dept_head@cns.com.vn')">Trưởng Phòng/Ban</button>
+            <button type="button" class="chip" onclick="quickLogin('exec@cns.com.vn')">Lãnh đạo TCT</button>
+            <button type="button" class="chip" onclick="quickLogin('admin@cns.com.vn')">Admin</button>
+          </div>
         </div>
       </div>
-      <form id="login-form">
-        <label>Tên đăng nhập / Email công vụ</label>
-        <input type="text" id="login-username" value="staff_cntt@cns.com.vn" required />
-        <label>Mật khẩu</label>
-        <input type="password" id="login-password" value="123456" required />
-        <button type="submit" class="btn btn-primary btn-full">Đăng nhập</button>
-        <p id="login-error" class="error-text hidden"></p>
-      </form>
-      <div class="demo-accounts">
-        <div class="demo-title">Đăng nhập nhanh theo vai trò (Mật khẩu: <code>123456</code>):</div>
-        <div class="demo-chips">
-          <button type="button" class="chip" onclick="quickLogin('staff_cntt@cns.com.vn')">NV CNTT & Thuê DV</button>
-          <button type="button" class="chip" onclick="quickLogin('staff_vpp@cns.com.vn')">NV VPP & Sửa chữa</button>
-          <button type="button" class="chip" onclick="quickLogin('dept_head@cns.com.vn')">Trưởng Phòng/Ban</button>
-          <button type="button" class="chip" onclick="quickLogin('exec@cns.com.vn')">Lãnh đạo TCT</button>
-          <button type="button" class="chip" onclick="quickLogin('admin@cns.com.vn')">Admin</button>
-        </div>
+      <div class="login-illustration">
+        <svg viewBox="0 0 420 320" fill="none" xmlns="http://www.w3.org/2000/svg" class="hero-svg">
+          <rect x="20" y="30" width="380" height="240" rx="20" fill="#FFFFFF" fill-opacity="0.95"/>
+          <rect x="44" y="56" width="140" height="16" rx="8" fill="#D3E3FD"/>
+          <rect x="44" y="84" width="90" height="10" rx="5" fill="#E0E3EB"/>
+          <rect x="44" y="180" width="36" height="65" rx="6" fill="#A8C7FA"/>
+          <rect x="92" y="145" width="36" height="100" rx="6" fill="#0B57D0"/>
+          <rect x="140" y="160" width="36" height="85" rx="6" fill="#A8C7FA"/>
+          <rect x="188" y="120" width="36" height="125" rx="6" fill="#146C2E"/>
+          <circle cx="315" cy="145" r="56" stroke="#D3E3FD" stroke-width="18"/>
+          <path d="M315 89 A56 56 0 0 1 371 145" stroke="#0B57D0" stroke-width="18" stroke-linecap="round"/>
+          <path d="M371 145 A56 56 0 0 1 315 201" stroke="#146C2E" stroke-width="18" stroke-linecap="round"/>
+          <rect x="255" y="220" width="120" height="24" rx="12" fill="#E6F4EA"/>
+          <text x="275" y="236" fill="#146C2E" font-size="11" font-weight="700">Tiết kiệm &amp; Minh bạch</text>
+        </svg>
+        <h2>Kiểm soát Ngân sách Chủ động</h2>
+        <p>Phê duyệt 3 cấp • Khóa số liệu ban hành • Đối soát &amp; Cảnh báo tự động</p>
       </div>
     </div>
   </div>
@@ -362,6 +382,7 @@
                     <th>ID</th>
                     <th>Email / Username</th>
                     <th>Họ và tên</th>
+                    <th>Mật khẩu mới</th>
                     <th>Vai trò</th>
                     <th>Nhóm nghiệp vụ phụ trách</th>
                     <th>Trạng thái</th>
@@ -391,6 +412,28 @@
                   </tr>
                 </thead>
                 <tbody id="admin-groups-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-toolbar">
+              <h3>3. Danh mục Vai trò (Roles)</h3>
+              <button id="btn-add-role" class="btn btn-tonal btn-sm">
+                <span class="material-symbols-outlined">add</span> Thêm vai trò
+              </button>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã vai trò</th>
+                    <th>Tên vai trò</th>
+                    <th>Mô tả quyền hạn</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-roles-body"></tbody>
               </table>
             </div>
           </div>

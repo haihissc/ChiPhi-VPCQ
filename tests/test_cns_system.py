@@ -267,3 +267,33 @@ def test_admin_groups_crud_and_ai_chat_rbac(client: TestClient):
     assert r_staff_ai.status_code == 200
     assert r_staff_ai.json()["data"]["scope"] == "PERSONAL_AND_ASSIGNED_GROUPS"
     assert len(r_staff_ai.json()["data"]["suggested_questions"]) >= 4
+
+
+def test_roles_crud_password_update_and_dashboard_saving_rule(client: TestClient):
+    """Verify Roles CRUD, User password update, and Dashboard saving % = 0% when no completed actuals."""
+    admin_h = _login(client, "admin@cns.com.vn")
+
+    # 1. Roles CRUD
+    assert client.post(
+        "/api/roles",
+        headers=admin_h,
+        json={"id": "ACCOUNTANT", "name": "Kế toán", "description": "Kiểm tra chứng từ"},
+    ).status_code == 200
+    assert client.delete("/api/roles/ACCOUNTANT", headers=admin_h).status_code == 200
+    # System role cannot be deleted
+    assert client.delete("/api/roles/ADMIN", headers=admin_h).status_code == 409
+
+    # 2. Admin updates U002 password and U002 can log in with new password
+    assert client.put(
+        "/api/users/U002",
+        headers=admin_h,
+        json={"password": "newpass999"},
+    ).status_code == 200
+    r_login = client.post("/api/auth/login", json={"username": "staff_vpp@cns.com.vn", "password": "newpass999"})
+    assert r_login.status_code == 200
+
+    # 3. Dashboard saving % must be 0.0 when no items are COMPLETED with actual > 0
+    r_dash = client.get("/api/dashboard/summary?year=2026", headers=admin_h)
+    assert r_dash.status_code == 200
+    for g in r_dash.json()["data"]["group_chart"]:
+        assert g["saving_percent"] == 0.0

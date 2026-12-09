@@ -91,6 +91,13 @@ def get_dashboard_summary(year: int, current_user: Dict[str, Any]) -> Dict[str, 
             }
         )
 
+    for g in group_map.values():
+        g["saving_percent"] = (
+            round(((g["planned"] - g["actual"]) / g["planned"]) * 100, 2)
+            if g["planned"] > 0
+            else 0.0
+        )
+
     return {
         "year": year,
         "scope": recon["scope"],

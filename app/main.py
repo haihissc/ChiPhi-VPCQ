@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.ai_advisor_module import analyze_budget_item_or_plan
 from app.alert_module import check_and_send_due_alerts, list_alert_logs
 from app.auth import authenticate_user, get_current_user, require_roles
 from app.budget_module import (
@@ -114,6 +115,26 @@ class WorkflowActionRequest(BaseModel):
 
 class SubmitRequest(BaseModel):
     comment: str = ""
+    selected_item_ids: List[str] = Field(default_factory=list)
+
+
+class UpdateUserRequest(BaseModel):
+    full_name: Optional[str] = None
+    role: Optional[str] = None
+    department: Optional[str] = None
+    assigned_groups: Optional[List[str]] = None
+    is_active: Optional[bool] = None
+
+
+class AIConsultRequest(BaseModel):
+    plan_year: int = 2026
+    content: Optional[str] = None
+    group_id: Optional[str] = None
+    total_budget: Optional[float] = None
+    prev_year_cost: Optional[float] = None
+    est_curr_year_cost: Optional[float] = None
+    monthly_allocation: Optional[Dict[str, float]] = None
+    exclude_item_id: Optional[str] = None
 
 
 class CreateExpenseRequest(BaseModel):
@@ -184,6 +205,38 @@ def api_create_user(req: CreateUserRequest, _admin: Dict[str, Any] = Depends(req
     return ok({"id": uid, "username": req.username}, "Tạo người dùng thành công")
 
 
+@app.put("/api/users/{user_id}")
+def api_update_user(
+    user_id: str,
+    req: UpdateUserRequest,
+    _admin: Dict[str, Any] = Depends(require_roles(["ADMIN"])),
+):
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM USERS WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy người dùng.")
+        conn.execute(
+            """
+            UPDATE USERS SET
+                full_name = ?,
+                role = ?,
+                department = ?,
+                assigned_groups = ?,
+                is_active = ?
+            WHERE id = ?
+            """,
+            (
+                req.full_name if req.full_name is not None else row["full_name"],
+                req.role if req.role is not None else row["role"],
+                req.department if req.department is not None else row["department"],
+                json.dumps(req.assigned_groups) if req.assigned_groups is not None else row["assigned_groups"],
+                (1 if req.is_active else 0) if req.is_active is not None else row["is_active"],
+                user_id,
+            ),
+        )
+    return ok({"id": user_id}, "Cập nhật phân quyền người dùng thành công")
+
+
 @app.get("/api/business-groups")
 def api_business_groups(_user: Dict[str, Any] = Depends(get_current_user)):
     return ok(list_business_groups())
@@ -235,7 +288,7 @@ def api_submit_plan(
     req: SubmitRequest = SubmitRequest(),
     user: Dict[str, Any] = Depends(require_roles(["STAFF", "DEPT_HEAD"])),
 ):
-    return ok(submit_plan_to_dept_head(plan_id, user, req.comment), "Đã trình Trưởng Phòng/Ban kiểm tra")
+    return ok(submit_plan_to_dept_head(plan_id, user, req.comment, req.selected_item_ids), "Đã trình Trưởng Phòng/Ban kiểm tra")
 
 
 @app.post("/api/budgets/{plan_id}/dept-review")
@@ -339,6 +392,11 @@ def api_apply_forecast(
 @app.get("/api/dashboard/summary")
 def api_dashboard(year: int = 2026, user: Dict[str, Any] = Depends(get_current_user)):
     return ok(get_dashboard_summary(year, user))
+
+
+@app.post("/api/ai/consult")
+def api_ai_consult(req: AIConsultRequest, _user: Dict[str, Any] = Depends(get_current_user)):
+    return ok(analyze_budget_item_or_plan(**req.model_dump()), "Hoàn tất phân tích AI nội bộ")
 
 
 # --- Serve Frontend ---

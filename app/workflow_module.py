@@ -28,8 +28,13 @@ def _log_approval(
     )
 
 
-def submit_plan_to_dept_head(plan_id: str, current_user: Dict[str, Any], comment: str = "") -> Dict[str, Any]:
-    """Tier 1 -> Tier 2: Submit DRAFT or REJECTED plan to Department Head."""
+def submit_plan_to_dept_head(
+    plan_id: str,
+    current_user: Dict[str, Any],
+    comment: str = "",
+    selected_item_ids: List[str] | None = None,
+) -> Dict[str, Any]:
+    """Tier 1 -> Tier 2: Submit DRAFT or REJECTED plan (or selected items) to Department Head."""
     with get_db() as conn:
         plan = conn.execute("SELECT * FROM BUDGET_PLANS WHERE id = ?", (plan_id,)).fetchone()
         if not plan:
@@ -46,14 +51,18 @@ def submit_plan_to_dept_head(plan_id: str, current_user: Dict[str, Any], comment
                 detail="Hồ sơ dự trù chưa có hạng mục nào, không thể trình duyệt.",
             )
 
+        note = comment.strip()
+        if selected_item_ids:
+            note = f"[Trình {len(selected_item_ids)} hạng mục: {', '.join(selected_item_ids)}] {note}".strip()
+
         conn.execute(
             "UPDATE BUDGET_PLANS SET status = 'PENDING_DEPT_HEAD', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
             (plan_id,),
         )
-        _log_approval(conn, plan_id, "SUBMIT", plan["status"], "PENDING_DEPT_HEAD", current_user["id"], comment)
+        _log_approval(conn, plan_id, "SUBMIT", plan["status"], "PENDING_DEPT_HEAD", current_user["id"], note)
         updated = conn.execute("SELECT * FROM BUDGET_PLANS WHERE id = ?", (plan_id,)).fetchone()
 
-    notify_workflow_event(plan_id, "WORKFLOW_SUBMIT", updated["title"], comment)
+    notify_workflow_event(plan_id, "WORKFLOW_SUBMIT", updated["title"], note)
     return dict(updated)
 
 

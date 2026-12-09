@@ -103,6 +103,14 @@
             <span class="material-symbols-outlined">trending_up</span>
             <span class="nav-label">Dự báo Năm sau</span>
           </button>
+          <button class="nav-item" data-view="matrix">
+            <span class="material-symbols-outlined">table_view</span>
+            <span class="nav-label">Bảng tổng hợp 12 Tháng</span>
+          </button>
+          <button class="nav-item hidden" id="nav-admin-btn" data-view="admin">
+            <span class="material-symbols-outlined">admin_panel_settings</span>
+            <span class="nav-label">Quản trị Phân quyền</span>
+          </button>
         </nav>
       </aside>
 
@@ -126,6 +134,10 @@
               <h3>Tỷ trọng theo Nhóm nghiệp vụ</h3>
               <div class="chart-box"><canvas id="group-chart"></canvas></div>
             </div>
+          </div>
+          <div class="card">
+            <h3>% Tiết kiệm Chi phí theo Nhóm nghiệp vụ</h3>
+            <div class="chart-box"><canvas id="saving-chart"></canvas></div>
           </div>
           <div class="card">
             <h3>Tiến độ giải ngân từng Hạng mục</h3>
@@ -155,14 +167,21 @@
           <div class="card table-card">
             <div class="table-toolbar">
               <h3>Bảng chi tiết Hạng mục Dự trù (Đơn vị: VNĐ)</h3>
-              <button id="btn-add-item" class="btn btn-primary btn-sm">
-                <span class="material-symbols-outlined">add</span> Thêm hạng mục
-              </button>
+              <div class="action-row">
+                <button id="btn-ai-consult-plan" class="btn btn-tonal btn-sm">
+                  <span class="material-symbols-outlined">psychology</span> Tham vấn AI nội bộ
+                </button>
+                <button id="btn-add-item" class="btn btn-primary btn-sm">
+                  <span class="material-symbols-outlined">add</span> Thêm hạng mục
+                </button>
+              </div>
             </div>
+            <div id="ai-plan-result" class="card hidden" style="background:#F8FAFD;margin-bottom:12px;"></div>
             <div class="table-scroll">
               <table class="data-table">
                 <thead>
                   <tr>
+                    <th><input type="checkbox" id="budget-select-all" title="Chọn tất cả để trình duyệt" /></th>
                     <th>Mã HM</th>
                     <th>Nhóm NV</th>
                     <th>Nội dung mua sắm</th>
@@ -295,6 +314,61 @@
             </div>
           </div>
         </section>
+        <!-- VIEW 6: EXCEL-LIKE 12-MONTH MATRIX -->
+        <section id="view-matrix" class="view-section hidden">
+          <div class="section-header">
+            <h2>Bảng Tổng hợp Phân bổ Chi phí 12 Tháng (Dạng Excel)</h2>
+          </div>
+          <div class="card table-card">
+            <p class="helper-text">Kiểm tra phân bổ chi tiết từ Tháng 1 đến Tháng 12 để tránh dồn mua sắm vào 1 tháng hoặc để trống tháng khác.</p>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã HM</th>
+                    <th>Nhóm NV</th>
+                    <th>Nội dung</th>
+                    <th class="num">Tổng</th>
+                    <th class="num">T1</th><th class="num">T2</th><th class="num">T3</th>
+                    <th class="num">T4</th><th class="num">T5</th><th class="num">T6</th>
+                    <th class="num">T7</th><th class="num">T8</th><th class="num">T9</th>
+                    <th class="num">T10</th><th class="num">T11</th><th class="num">T12</th>
+                  </tr>
+                </thead>
+                <tbody id="matrix-table-body"></tbody>
+                <tfoot id="matrix-table-foot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 7: ADMIN RBAC MANAGEMENT -->
+        <section id="view-admin" class="view-section hidden">
+          <div class="section-header">
+            <h2>Quản trị Hệ thống & Phân quyền (RBAC)</h2>
+            <button id="btn-open-new-user" class="btn btn-primary">
+              <span class="material-symbols-outlined">person_add</span> Thêm người dùng
+            </button>
+          </div>
+          <div class="card table-card">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Email / Username</th>
+                    <th>Họ và tên</th>
+                    <th>Vai trò</th>
+                    <th>Nhóm nghiệp vụ phụ trách</th>
+                    <th>Trạng thái</th>
+                    <th>Lưu</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -326,9 +400,11 @@
         <label class="mt-12">Phân bổ chi tiết 12 Tháng (VNĐ) — Tổng: <strong id="item-total-preview">0</strong> VNĐ</label>
         <div class="months-grid" id="months-inputs"></div>
         <div class="modal-footer">
+          <button type="button" class="btn btn-tonal" onclick="consultItemWithAI()">Tham vấn AI</button>
           <button type="button" class="btn btn-text" onclick="closeModal('modal-item')">Hủy</button>
           <button type="submit" class="btn btn-primary">Lưu hạng mục</button>
         </div>
+        <div id="ai-item-result" class="hidden" style="margin-top:10px;padding:10px;border-radius:10px;background:#F8FAFD;font-size:12px;"></div>
       </form>
     </div>
   </div>

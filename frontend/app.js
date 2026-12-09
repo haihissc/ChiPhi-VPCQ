@@ -6,6 +6,7 @@ let businessGroups = [];
 let usersList = [];
 let monthlyChartInstance = null;
 let groupChartInstance = null;
+let savingChartInstance = null;
 let pendingWorkflowAction = null;
 
 const fmtVND = (val) => new Intl.NumberFormat("vi-VN").format(Math.round(Number(val || 0)));
@@ -73,6 +74,7 @@ async function enterWorkspace() {
   document.getElementById("login-screen").classList.add("hidden");
   document.getElementById("app-shell").classList.remove("hidden");
   document.getElementById("user-badge").textContent = `${currentUser.full_name} (${currentUser.role})`;
+  document.getElementById("nav-admin-btn").classList.toggle("hidden", currentUser.role !== "ADMIN");
   businessGroups = await apiFetch("/api/business-groups");
   usersList = await apiFetch("/api/users");
   buildMonthInputs();
@@ -117,6 +119,8 @@ async function refreshCurrentView() {
     if (activeView === "expenses") await loadExpenses();
     if (activeView === "reconciliation") await loadReconciliation();
     if (activeView === "forecast") await loadForecast();
+    if (activeView === "matrix") await loadMatrix();
+    if (activeView === "admin") await loadAdminUsers();
   } catch (err) {
     showToast(err.message, true);
   }
@@ -158,6 +162,21 @@ async function loadDashboard() {
       datasets: [{
         data: data.group_chart.map((g) => g.planned),
         backgroundColor: ["#0B57D0", "#146C2E", "#E37400", "#8430CE"],
+      }],
+    },
+    options: { responsive: true, maintainAspectRatio: false },
+  });
+
+  if (savingChartInstance) savingChartInstance.destroy();
+  savingChartInstance = new Chart(document.getElementById("saving-chart"), {
+    type: "bar",
+    data: {
+      labels: data.group_chart.map((g) => g.group_name),
+      datasets: [{
+        label: "% Tiết kiệm",
+        data: data.group_chart.map((g) => g.saving_percent),
+        backgroundColor: "#146C2E",
+        borderRadius: 6,
       }],
     },
     options: { responsive: true, maintainAspectRatio: false },
@@ -206,6 +225,7 @@ async function loadBudgetPlan() {
     const q4 = it.m10 + it.m11 + it.m12;
     return `
       <tr>
+        <td><input type="checkbox" class="budget-select-cb" value="${it.item_code}" checked /></td>
         <td><strong>${it.item_code}</strong></td>
         <td><span class="badge badge-info">${it.group_id}</span></td>
         <td>${it.content}</td>
@@ -294,7 +314,11 @@ document.getElementById("form-workflow").addEventListener("submit", async (e) =>
   const planId = currentPlanData.plan.id;
   try {
     if (pendingWorkflowAction.tier === "SUBMIT") {
-      await apiFetch(`/api/budgets/${planId}/submit`, { method: "POST", body: JSON.stringify({ comment }) });
+      const selectedIds = Array.from(document.querySelectorAll(".budget-select-cb:checked")).map((cb) => cb.value);
+      await apiFetch(`/api/budgets/${planId}/submit`, {
+        method: "POST",
+        body: JSON.stringify({ comment, selected_item_ids: selectedIds }),
+      });
     } else if (pendingWorkflowAction.tier === "DEPT") {
       await apiFetch(`/api/budgets/${planId}/dept-review`, {
         method: "POST",
@@ -583,4 +607,146 @@ if (authToken) {
     localStorage.removeItem("cns_token");
     authToken = "";
   });
+}
+
+
+// --- Multi-select Budget Items ---
+document.getElementById("budget-select-all").addEventListener("change", (e) => {
+  document.querySelectorAll(".budget-select-cb").forEach((cb) => { cb.checked = e.target.checked; });
+});
+
+// --- View 6: Excel-like 12-Month Matrix ---
+async function loadMatrix() {
+  const data = await apiFetch(`/api/budgets?year=${currentYear}`);
+  const monthSums = Array(12).fill(0);
+  let grandTotal = 0;
+
+  document.getElementById("matrix-table-body").innerHTML = data.items.map((it) => {
+    grandTotal += Number(it.total_budget || 0);
+    const cells = Array.from({ length: 12 }, (_, i) => {
+      const val = Number(it[`m${String(i + 1).padStart(2, "0")}`] || 0);
+      monthSums[i] += val;
+      return `<td class="num">${fmtVND(val)}</td>`;
+    }).join("");
+    return `<tr><td><strong>${it.item_code}</strong></td><td>${it.group_id}</td><td>${it.content}</td><td class="num"><strong>${fmtVND(it.total_budget)}</strong></td>${cells}</tr>`;
+  }).join("");
+
+  const footCells = monthSums.map((s) => {
+    const bg = s === 0 ? "background:#FEF7E0;color:#B06000;" : (grandTotal > 0 && s > grandTotal * 0.3 ? "background:#FCE8E6;color:#B3261E;" : "");
+    return `<td class="num" style="font-weight:700;${bg}">${fmtVND(s)}</td>`;
+  }).join("");
+  document.getElementById("matrix-table-foot").innerHTML =
+    `<tr style="background:#F6F8FC"><td colspan="3"><strong>TỔNG CỘNG THEO THÁNG</strong></td><td class="num"><strong>${fmtVND(grandTotal)}</strong></td>${footCells}</tr>`;
+}
+
+// --- View 7: Admin RBAC ---
+async function loadAdminUsers() {
+  const users = await apiFetch("/api/users");
+  document.getElementById("admin-users-body").innerHTML = users.map((u) => {
+    const groupChecks = businessGroups.map((g) => `
+      <label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-weight:400;">
+        <input type="checkbox" class="u-grp-${u.id}" value="${g.id}" ${u.assigned_groups.includes(g.id) ? "checked" : ""} style="width:auto;" /> ${g.id}
+      </label>
+    `).join("");
+    return `
+      <tr>
+        <td>${u.id}</td>
+        <td>${u.username}</td>
+        <td>${u.full_name}</td>
+        <td>
+          <select id="u-role-${u.id}" style="width:auto;">
+            <option value="STAFF" ${u.role === "STAFF" ? "selected" : ""}>STAFF</option>
+            <option value="DEPT_HEAD" ${u.role === "DEPT_HEAD" ? "selected" : ""}>DEPT_HEAD</option>
+            <option value="EXECUTIVE" ${u.role === "EXECUTIVE" ? "selected" : ""}>EXECUTIVE</option>
+            <option value="ADMIN" ${u.role === "ADMIN" ? "selected" : ""}>ADMIN</option>
+          </select>
+        </td>
+        <td>${groupChecks}</td>
+        <td><input type="checkbox" id="u-active-${u.id}" ${u.is_active ? "checked" : ""} style="width:auto;" /> Hoạt động</td>
+        <td><button class="btn btn-tonal btn-sm" onclick="saveUserRole('${u.id}')">Lưu</button></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+async function saveUserRole(userId) {
+  try {
+    const role = document.getElementById(`u-role-${userId}`).value;
+    const is_active = document.getElementById(`u-active-${userId}`).checked;
+    const assigned_groups = Array.from(document.querySelectorAll(`.u-grp-${userId}:checked`)).map((cb) => cb.value);
+    await apiFetch(`/api/users/${userId}`, {
+      method: "PUT",
+      body: JSON.stringify({ role, assigned_groups, is_active }),
+    });
+    showToast("Đã cập nhật phân quyền người dùng!");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+document.getElementById("btn-open-new-user").addEventListener("click", async () => {
+  const username = prompt("Nhập email/username người dùng mới:");
+  if (!username) return;
+  const full_name = prompt("Nhập họ và tên:");
+  if (!full_name) return;
+  const role = prompt("Nhập vai trò (STAFF, DEPT_HEAD, EXECUTIVE, ADMIN):", "STAFF") || "STAFF";
+  try {
+    await apiFetch("/api/users", {
+      method: "POST",
+      body: JSON.stringify({ username, full_name, role, assigned_groups: [] }),
+    });
+    showToast("Đã tạo tài khoản mới (mật khẩu mặc định: 123456)!");
+    await loadAdminUsers();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+// --- Free Internal AI Advisor ---
+document.getElementById("btn-ai-consult-plan").addEventListener("click", async () => {
+  const box = document.getElementById("ai-plan-result");
+  try {
+    const res = await apiFetch("/api/ai/consult", {
+      method: "POST",
+      body: JSON.stringify({ plan_year: currentYear }),
+    });
+    box.innerHTML = `<strong>🤖 Trợ lý AI Nội bộ (${res.warnings_count} cảnh báo):</strong>` +
+      (res.warnings.length ? `<ul>${res.warnings.map((w) => `<li><strong>[${w.severity}]</strong> ${w.message}</li>`).join("")}</ul>` : "") +
+      `<div><em>Gợi ý:</em> ${res.suggestions.join(" ")}</div>`;
+    box.classList.remove("hidden");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+async function consultItemWithAI() {
+  const box = document.getElementById("ai-item-result");
+  const monthly = {};
+  let total = 0;
+  document.querySelectorAll(".month-input").forEach((inp) => {
+    const v = Number(inp.value || 0);
+    monthly[inp.dataset.key] = v;
+    total += v;
+  });
+  try {
+    const res = await apiFetch("/api/ai/consult", {
+      method: "POST",
+      body: JSON.stringify({
+        plan_year: currentYear,
+        content: document.getElementById("item-content").value,
+        group_id: document.getElementById("item-group").value,
+        total_budget: total,
+        prev_year_cost: Number(document.getElementById("item-prev-cost").value || 0),
+        est_curr_year_cost: Number(document.getElementById("item-est-cost").value || 0),
+        monthly_allocation: monthly,
+        exclude_item_id: document.getElementById("item-edit-id").value || null,
+      }),
+    });
+    box.innerHTML = `<strong>🤖 AI Kiểm tra (${res.warnings_count} cảnh báo):</strong>` +
+      (res.warnings.length ? `<ul>${res.warnings.map((w) => `<li>${w.message}</li>`).join("")}</ul>` : "") +
+      `<div>${res.suggestions.join(" ")}</div>`;
+    box.classList.remove("hidden");
+  } catch (err) {
+    showToast(err.message, true);
+  }
 }

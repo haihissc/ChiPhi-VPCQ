@@ -190,3 +190,43 @@ def test_expense_variance_savings_and_forecast(client: TestClient):
     ids = {c["id"] for c in r_fc.json()["data"]["candidates"]}
     assert "ITEM_2026_001" in ids
     assert "ITEM_2026_004" in ids
+
+
+def test_admin_rbac_and_internal_ai_advisor(client: TestClient):
+    """Verify Admin user role/group update and Internal AI duplicate/overrun detection."""
+    admin_h = _login(client, "admin@cns.com.vn")
+    staff_h = _login(client, "staff_cntt@cns.com.vn")
+
+    # 1. Non-admin cannot update user roles
+    r_forbidden = client.put(
+        "/api/users/U001",
+        headers=staff_h,
+        json={"role": "ADMIN"},
+    )
+    assert r_forbidden.status_code == 403
+
+    # 2. Admin updates U001 assigned_groups
+    r_ok = client.put(
+        "/api/users/U001",
+        headers=admin_h,
+        json={"assigned_groups": ["CNTT", "THUE_DV", "VPP"]},
+    )
+    assert r_ok.status_code == 200
+
+    # 3. Internal AI Advisor detects duplicate & overrun
+    r_ai = client.post(
+        "/api/ai/consult",
+        headers=staff_h,
+        json={
+            "plan_year": 2026,
+            "content": "Gia hạn bản quyền Microsoft 365 & Bảo mật",
+            "total_budget": 160000000,
+            "est_curr_year_cost": 118000000,
+        },
+    )
+    assert r_ai.status_code == 200
+    data = r_ai.json()["data"]
+    assert data["warnings_count"] >= 2
+    types = {w["type"] for w in data["warnings"]}
+    assert "DUPLICATE" in types
+    assert "OVER_ESTIMATE" in types
